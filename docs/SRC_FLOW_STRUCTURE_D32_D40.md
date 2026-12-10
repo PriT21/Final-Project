@@ -65,10 +65,10 @@ flowchart LR
 - **Flow:** Converts Day 33–35 tools into a `StateGraph` (`load_claim` → `check_policy` → `retrieve_evidence` → `calculate_estimate` → `prepare_assessment` → `route_assessment`) with conditional edges, `recursion_limit=12`, and `InMemorySaver` checkpoints.
 - **API:** `POST /claims/{claim_id}/preliminary-assessment`
 
-### Day 37 — Specialists, Human Review & Audit (`[ ] Planned`)
-- **Files to add:** `src/knowledgehub/agents/` (specialists), `workflows/` (pause/resume), `services/` (review & audit persistence)
+### Day 37 — Specialists, Human Review & Audit (`[x] Done`)
+- **Files:** `src/knowledgehub/agents/specialists.py`, `src/knowledgehub/workflows/{specialist_graph,review}.py`, `src/knowledgehub/services/reviews.py`, `src/knowledgehub/api/main.py`
 - **Flow:** Policy Specialist + Evidence Specialist + Coordinator → `interrupt()` pause for human decision (`approve`, `override`, `request_more_information`) → `Command(resume=...)` + audit trail in `storage/application.db`.
-- **API to add:** `POST /claims/{claim_id}/submit-for-review`, `POST /reviews/{review_id}/decision`, `GET /cases/{case_id}/audit`
+- **API:** `POST /claims/{claim_id}/submit-for-review`, `POST /reviews/{review_id}/decision`, `GET /cases/{case_id}/audit`
 
 ### Day 38 — MCP Server & Client (`[ ] Planned`)
 - **Files to add:** `src/knowledgehub/mcp/`

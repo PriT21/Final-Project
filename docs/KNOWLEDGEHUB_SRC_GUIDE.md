@@ -1,4 +1,4 @@
-# KnowledgeHub `src/` — Day-by-Day Guide (Days 32–36)
+# KnowledgeHub `src/` — Day-by-Day Guide (Days 32–37)
 
 ## Overview Table (Implemented in `src/`)
 
@@ -9,6 +9,7 @@
 | **34** | Enterprise Filters & Session Memory | **Done** | `memory/session.py`, `retrieval/filters.py`, `rag/chain.py` | `GET /sessions/{session_id}`, `DELETE /sessions/{session_id}` (+ `role`, `department` filters) |
 | **35** | Gemini Function Calling & Claims Tools | **Done** | `tools/claims.py`, `agents/claim_assistant.py` | `POST /claims/assist` |
 | **36** | LangGraph Claim Assessment Workflow | **Done** | `workflows/assessment.py`, `tools/claims.py` | `POST /claims/{claim_id}/preliminary-assessment` |
+| **37** | Specialists, Human Review & Audit | **Done** | `agents/specialists.py`, `workflows/{specialist_graph,review}.py`, `services/reviews.py` | `POST /claims/{claim_id}/submit-for-review`, `POST /reviews/{review_id}/decision`, `GET /cases/{case_id}/audit` |
 
 ---
 
@@ -189,3 +190,26 @@
 ### Why It Was Built This Way
 - All routing uses deterministic state checks rather than free-form LLM text, ensuring expired policies (`CLM-1005`) route to `needs_review`, missing mandatory photos (`CLM-1003`) route to `needs_information`, and unknown claims (`CLM-9999`) exit immediately.
 - Verified via `tests/unit/test_day36_workflow.py` (`20 passed` across the full `pytest` suite).
+
+---
+
+## Day 37 — Specialist Agents, Human Review & Memory Boundaries
+
+### What the Day 37 Question Asks
+- Separate **Policy Specialist**, **Evidence Specialist**, and **Assessment Coordinator** with explicit state and routing.
+- Pause the workflow after preliminary assessment using LangGraph `interrupt()` + checkpointing, then resume on `approve`, `override` (requires reason), or `request_more_information`.
+- Preserve `ai_recommendation` separately from `human_decision`, record an audit trail, and expose `POST /claims/{claim_id}/submit-for-review`, `POST /reviews/{review_id}/decision`, and `GET /cases/{case_id}/audit`.
+
+### What Was Built in `src/` & How It Works
+1. **`src/knowledgehub/agents/specialists.py` & `src/knowledgehub/workflows/specialist_graph.py`**
+   - `policy_specialist()` and `evidence_specialist()` use LangChain `ChatPromptTemplate | ChatGoogleGenerativeAI | StrOutputParser()`, returning `{**state, ...}`.
+   - `specialist_graph.py` defines `SpecialistState`, `supervisor_node`, and `build_specialist_graph()`.
+2. **`src/knowledgehub/services/reviews.py` & `src/knowledgehub/workflows/review.py`**
+   - `reviews.py` persists `reviews` and `audit_events` in `storage/application.db`.
+   - `submit_for_review()` pauses at `interrupt()` (`InMemorySaver`); `decide_review()` validates the decision/reason and resumes via `Command(resume=...)`.
+3. **`src/knowledgehub/api/main.py`**
+   - Exposes `POST /claims/{claim_id}/submit-for-review`, `POST /reviews/{review_id}/decision`, and `GET /cases/{case_id}/audit`.
+
+### Why It Was Built This Way
+- Keeping graph state (`InMemorySaver`), session history (`memory/session.py`), and long-term SQLite audit records (`storage/application.db`) separate prevents cross-session leaks and preserves immutable audit history.
+- Verified via `tests/unit/test_day37_review.py` (**24 passed** across the full `pytest` suite).

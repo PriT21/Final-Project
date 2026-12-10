@@ -48,7 +48,10 @@ def load_claim(state: ClaimAssessmentState) -> dict:
             "trace": [_trace_entry("load_claim", t0, "error", err)],
         }
 
-    missing = [m for m in claim.get("evidence_missing", []) if not m.endswith("_if_required")]
+    missing = []
+    for m in claim.get("evidence_missing", []):
+        if not m.endswith("_if_required"):
+            missing.append(m)
     return {
         "claim": claim,
         "missing_information": missing,
@@ -73,15 +76,14 @@ def retrieve_evidence(state: ClaimAssessmentState, search_fn=None) -> dict:
     query = f"{c['damage_type']} {c.get('reported_description', '')}".strip()
     fn = search_fn or hybrid_search
     docs = fn(query, k=4, role=state.get("role", "claims_officer"))
-    evidence = [
-        {
+    evidence = []
+    for d in docs:
+        evidence.append({
             "document_id": d.metadata["document_id"],
             "source_type": d.metadata["source_type"],
             "page": d.metadata.get("page", 1),
             "chunk_id": d.metadata["chunk_id"],
-        }
-        for d in docs
-    ]
+        })
     return {
         "retrieved_evidence": evidence,
         "trace": [_trace_entry("retrieve_evidence", t0, "ok", f"chunks={len(evidence)}")],

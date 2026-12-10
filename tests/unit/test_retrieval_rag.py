@@ -21,8 +21,8 @@ def test_hybrid_search_deduplicates_and_merges(monkeypatch):
     d2 = _doc("POL-002-chunk-00", "POL-002", "Third party only")
     d3 = _doc("SOP-001-chunk-00", "SOP-001", "Claim registration")
 
-    monkeypatch.setattr(search_mod, "similarity_search", lambda q, s=None, k=8: [d1, d2])
-    monkeypatch.setattr(search_mod, "keyword_search", lambda q, s=None, k=8: [d2, d3])
+    monkeypatch.setattr(search_mod, "get_vector_retriever", lambda where=None, k=8: RunnableLambda(lambda _: [d1, d2]))
+    monkeypatch.setattr(search_mod, "get_bm25_retriever", lambda where=None, k=8: RunnableLambda(lambda _: [d2, d3]))
 
     fused = hybrid_search("third party", k=5)
     ids = [d.metadata["chunk_id"] for d in fused]

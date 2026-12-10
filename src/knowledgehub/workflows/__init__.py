@@ -9,6 +9,13 @@ from knowledgehub.workflows.assessment import (
     route_assessment,
     run_preliminary_assessment,
 )
+from knowledgehub.workflows.review import (
+    HumanReviewState,
+    build_review_graph,
+    decide_review,
+    submit_for_review,
+)
+from knowledgehub.workflows.specialist_graph import build_specialist_graph
 
 __all__ = [
     "ClaimAssessmentState",
@@ -20,4 +27,9 @@ __all__ = [
     "route_assessment",
     "build_assessment_graph",
     "run_preliminary_assessment",
+    "HumanReviewState",
+    "build_review_graph",
+    "build_specialist_graph",
+    "submit_for_review",
+    "decide_review",
 ]

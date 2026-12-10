@@ -9,7 +9,8 @@ from knowledgehub.ingestion import index_documents
 from knowledgehub.memory import clear_session, get_recent_messages
 from knowledgehub.rag import answer_question
 from knowledgehub.retrieval import hybrid_search, keyword_search, rerank_search, similarity_search
-from knowledgehub.workflows import run_preliminary_assessment
+from knowledgehub.services import get_case_audit
+from knowledgehub.workflows import decide_review, run_preliminary_assessment, submit_for_review
 
 app = FastAPI(title="KnowledgeHub API")
 
@@ -59,19 +60,16 @@ def _run_search(req: SearchRequest, method: RetrievalMethod):
     if req.department:
         filters["department"] = req.department
     docs = SEARCH_FNS[method](req.question, source_types=req.source_types, k=req.top_k, **filters)
-    return {
-        "method": method,
-        "results": [
-            {
-                "chunk_id": d.metadata["chunk_id"],
-                "document_id": d.metadata["document_id"],
-                "source_type": d.metadata["source_type"],
-                "page": d.metadata.get("page", 1),
-                "text": d.page_content,
-            }
-            for d in docs
-        ],
-    }
+    results = []
+    for d in docs:
+        results.append({
+            "chunk_id": d.metadata["chunk_id"],
+            "document_id": d.metadata["document_id"],
+            "source_type": d.metadata["source_type"],
+            "page": d.metadata.get("page", 1),
+            "text": d.page_content,
+        })
+    return {"method": method, "results": results}
 
 
 def _run_query(req: KnowledgeQueryRequest, method: RetrievalMethod):
@@ -132,3 +130,29 @@ def assist_claim(req: ClaimAssistRequest):
 @app.post("/claims/{claim_id}/preliminary-assessment")
 def preliminary_assessment(claim_id: str, role: str = "claims_officer"):
     return run_preliminary_assessment(claim_id=claim_id, role=role)
+
+
+class ReviewDecisionRequest(BaseModel):
+    decision: Literal["approve", "override", "request_more_information"]
+    reviewer_id: str
+    reason: str = ""
+
+
+@app.post("/claims/{claim_id}/submit-for-review")
+def submit_claim_for_review(claim_id: str, role: str = "claims_officer"):
+    return submit_for_review(claim_id=claim_id, role=role)
+
+
+@app.post("/reviews/{review_id}/decision")
+def submit_review_decision(review_id: str, req: ReviewDecisionRequest):
+    return decide_review(
+        review_id=review_id,
+        decision=req.decision,
+        reviewer_id=req.reviewer_id,
+        reason=req.reason,
+    )
+
+
+@app.get("/cases/{case_id}/audit")
+def case_audit_timeline(case_id: str):
+    return {"case_id": case_id, "events": get_case_audit(case_id)}

@@ -42,7 +42,7 @@ This workflow defines how the AI assistant builds, verifies, and documents `src/
   - Expose `POST /claims/{claim_id}/preliminary-assessment` in `api/main.py`.
 - **Verify:** Unit tests for all routes (`CLM-1004`, expired policy, missing evidence, `CLM-9999`) + `claim_workflow_scenarios.json`.
 
-### `[ ]` Day 37 — Specialists, Human Review & Memory Boundaries
+### `[x]` Day 37 — Specialists, Human Review & Memory Boundaries
 - **Build in `src/`:** `agents/specialists.py`, `workflows/review.py`, `services/reviews.py`
   - Policy Specialist, Evidence Specialist, and Assessment Coordinator nodes.
   - `create_review_request` + LangGraph `interrupt()` / `Command(resume=...)` supporting `approve`, `override` (requires reason), and `request_more_information`.
