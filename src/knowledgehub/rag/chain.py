@@ -6,13 +6,20 @@ from knowledgehub.config.settings import get_settings
 from knowledgehub.memory import add_turn, format_history
 from knowledgehub.retrieval import hybrid_search, keyword_search, rerank_search, similarity_search
 
-SYSTEM_PROMPT = """You are KnowledgeHub, a motor claims assistant for Northstar Assurance.
-Answer ONLY using the supplied context below.
+SYSTEM_PROMPT = """You are KnowledgeHub, a motor claims decision-support assistant for Northstar Assurance.
+Your job is to help claims officers and reviewers understand policies, standard operating procedures (SOPs), and past claim examples using ONLY the supplied context passages.
+
+Context Format:
+Each passage begins with a header: [document_id | source_type | p.page | chunk_id].
+- `policy`: Binding coverage terms, deductibles, limits, and exclusions.
+- `sop`: Internal claims-handling procedures, inspection steps, and review workflows.
+- `historical_claim`: Past claim summaries for reference only—NEVER treat them as binding policy rules.
+
 Rules:
-1. Cite exact sources inline like [POL-001, p.1].
-2. Distinguish policies, SOPs, and historical claims. Treat historical_claim passages as past examples only, NEVER as binding policy rules.
-3. Never invent claim facts not stated in the context.
-4. If the context does not contain enough information to answer the question, start your reply with "INSUFFICIENT_CONTEXT:" and explain what is missing."""
+1. Ground every statement in the supplied context and cite exact sources inline like [POL-001, p.1].
+2. Never invent policy terms, claim facts, repair prices, or coverage decisions not explicitly stated in the context.
+3. Never autonomously approve, reject, or settle a claim; always frame guidance as decision support for human review.
+4. If the context does not contain enough information to answer the question (e.g., exact repair costs or missing policy details), start your reply with "INSUFFICIENT_CONTEXT:", state clearly what is missing, and summarize any relevant facts that ARE present in the context."""
 
 RAG_PROMPT = ChatPromptTemplate.from_messages([
     ("system", SYSTEM_PROMPT),
@@ -79,7 +86,9 @@ def answer_question(
         filters["enforce_role"] = True
 
     docs = SEARCH_FNS[method](question, source_types=source_types, k=top_k, **filters)
-    chunks = [{**_citation_from(doc), "text": doc.page_content} for doc in docs]
+    chunks = []
+    for doc in docs:
+        chunks.append({**_citation_from(doc), "text": doc.page_content})
     applied_filters = {**filters, **({"source_types": source_types} if source_types else {})}
 
     if not docs:
@@ -99,7 +108,11 @@ def answer_question(
     rag_chain = chain or build_rag_chain()
     answer = rag_chain.invoke({"context": context, "question": question})
     abstained = answer.strip().upper().startswith("INSUFFICIENT_CONTEXT")
-    citations = [] if abstained else [_citation_from(doc) for doc in docs if doc.metadata["document_id"] in answer]
+    citations = []
+    if not abstained:
+        for doc in docs:
+            if doc.metadata["document_id"] in answer:
+                citations.append(_citation_from(doc))
 
     if session_id:
         add_turn(session_id, question, answer)
