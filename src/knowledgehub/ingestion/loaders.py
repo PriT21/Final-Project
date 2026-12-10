@@ -11,7 +11,12 @@ def load_documents(source_dir=None, file_paths=None):
     meta_by_name = load_metadata_map(cfg)
 
     base = Path(source_dir) if source_dir else cfg.data_raw_dir
-    paths = [Path(p) for p in file_paths] if file_paths else sorted(base.rglob("*.pdf"))
+    if file_paths:
+        paths = []
+        for p in file_paths:
+            paths.append(Path(p))
+    else:
+        paths = sorted(base.rglob("*.pdf"))
 
     docs = []
     for path in paths:
@@ -19,7 +24,12 @@ def load_documents(source_dir=None, file_paths=None):
         for doc in loader.load():
             meta = {"source": path.name, "page": doc.metadata.get("page", 0) + 1}
             meta.update(meta_by_name.get(path.name, {}))
-            doc.page_content = "\n".join(line.strip() for line in doc.page_content.splitlines() if line.strip())
+            cleaned_lines = []
+            for line in doc.page_content.splitlines():
+                stripped = line.strip()
+                if stripped:
+                    cleaned_lines.append(stripped)
+            doc.page_content = "\n".join(cleaned_lines)
             doc.metadata = meta
             docs.append(doc)
     return docs

@@ -23,6 +23,9 @@ def index_documents(source_dir=None, file_paths=None, embedding_function=None, s
     docs = load_documents(source_dir, file_paths)
     chunks = chunk_documents(docs, cfg.chunk_size, cfg.chunk_overlap)
     store = get_vector_store(cfg, embedding_function=embedding_function)
-    store.add_documents(chunks, ids=[c.metadata["chunk_id"] for c in chunks])
+    chunk_ids = []
+    for c in chunks:
+        chunk_ids.append(c.metadata["chunk_id"])
+    store.add_documents(chunks, ids=chunk_ids)
     total_chunks = len(store.get(include=[])["ids"])
     return {"documents": len(docs), "chunks_stored": len(chunks), "total_chunks": total_chunks}
