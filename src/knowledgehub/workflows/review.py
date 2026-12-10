@@ -46,10 +46,14 @@ class HumanReviewState(TypedDict):
 
 def _prepare_nodes(search_fn=None, llm=None):
     def load_and_tools(state: HumanReviewState) -> dict:
-        claim = get_claim_details(state["claim_id"])
+        claim = get_claim_details.invoke({"claim_id": state["claim_id"]})
         if not claim.get("ok"):
             return {**state, "claim": claim, "status": "claim_not_found"}
-        policy_res = lookup_policy_coverage(claim["policy_number"], claim["incident_date"], claim["damage_type"])
+        policy_res = lookup_policy_coverage.invoke({
+            "policy_number": claim["policy_number"],
+            "incident_date": claim["incident_date"],
+            "damage_type": claim["damage_type"],
+        })
         fn = search_fn or hybrid_search
         docs = fn(f"{claim['damage_type']} {claim.get('reported_description', '')}".strip(), k=5, role=state.get("role", "claims_officer"))
         evidence = []
@@ -60,7 +64,11 @@ def _prepare_nodes(search_fn=None, llm=None):
                 "page": d.metadata.get("page", 1),
                 "chunk_id": d.metadata["chunk_id"],
             })
-        est = calculate_repair_estimate(claim["damage_type"], claim["vehicle_type"], claim["severity"])
+        est = calculate_repair_estimate.invoke({
+            "damage_type": claim["damage_type"],
+            "vehicle_type": claim["vehicle_type"],
+            "severity": claim["severity"],
+        })
         return {**state, "claim": claim, "policy_result": policy_res, "retrieved_evidence": evidence, "estimate": est}
 
     def policy_node(state: HumanReviewState) -> dict:

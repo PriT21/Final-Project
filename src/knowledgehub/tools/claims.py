@@ -1,26 +1,9 @@
 from datetime import date
 import json
 
-from langchain_core.tools import StructuredTool
-from pydantic import BaseModel
+from langchain_core.tools import tool
 
 from knowledgehub.config.settings import get_settings
-
-
-class ClaimDetailsInput(BaseModel):
-    claim_id: str
-
-
-class PolicyCoverageInput(BaseModel):
-    policy_number: str
-    incident_date: str
-    damage_type: str
-
-
-class RepairEstimateInput(BaseModel):
-    damage_type: str
-    vehicle_type: str
-    severity: str
 
 
 def read_db_file(name):
@@ -29,6 +12,7 @@ def read_db_file(name):
         return json.load(f)
 
 
+@tool
 def get_claim_details(claim_id: str) -> dict:
     """Fetch claim details by claim ID."""
     for item in read_db_file("claims.json"):
@@ -63,6 +47,7 @@ def _coverage_output(policy_number, active, result, doc_id, rule_id, explanation
     }
 
 
+@tool
 def lookup_policy_coverage(policy_number: str, incident_date: str, damage_type: str) -> dict:
     """Check policy period and coverage rules for an incident."""
     policy = None
@@ -106,6 +91,7 @@ def lookup_policy_coverage(policy_number: str, incident_date: str, damage_type: 
     return _coverage_output(policy_number, True, "needs_review", doc_id, rule_id, "Eligible for preliminary review.")
 
 
+@tool
 def calculate_repair_estimate(damage_type: str, vehicle_type: str, severity: str) -> dict:
     """Calculate a deterministic repair estimate from rate_card.json."""
     rate_card = read_db_file("rate_card.json")
@@ -150,8 +136,4 @@ def calculate_repair_estimate(damage_type: str, vehicle_type: str, severity: str
     }
 
 
-TOOLS = [
-    StructuredTool.from_function(get_claim_details, args_schema=ClaimDetailsInput),
-    StructuredTool.from_function(lookup_policy_coverage, args_schema=PolicyCoverageInput),
-    StructuredTool.from_function(calculate_repair_estimate, args_schema=RepairEstimateInput),
-]
+TOOLS = [get_claim_details, lookup_policy_coverage, calculate_repair_estimate]

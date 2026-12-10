@@ -38,7 +38,7 @@ def _trace_entry(node: str, start: float, status: str, summary: str) -> dict:
 
 def load_claim(state: ClaimAssessmentState) -> dict:
     t0 = time.perf_counter()
-    claim = get_claim_details(state["claim_id"])
+    claim = get_claim_details.invoke({"claim_id": state["claim_id"]})
     if not claim.get("ok"):
         err = claim.get("error_code", "CLAIM_NOT_FOUND")
         return {
@@ -63,7 +63,11 @@ def load_claim(state: ClaimAssessmentState) -> dict:
 def check_policy(state: ClaimAssessmentState) -> dict:
     t0 = time.perf_counter()
     c = state["claim"]
-    result = lookup_policy_coverage(c["policy_number"], c["incident_date"], c["damage_type"])
+    result = lookup_policy_coverage.invoke({
+        "policy_number": c["policy_number"],
+        "incident_date": c["incident_date"],
+        "damage_type": c["damage_type"],
+    })
     return {
         "policy_result": result,
         "trace": [_trace_entry("check_policy", t0, "ok", f"coverage={result.get('coverage_result')}")],
@@ -93,7 +97,11 @@ def retrieve_evidence(state: ClaimAssessmentState, search_fn=None) -> dict:
 def calculate_estimate(state: ClaimAssessmentState) -> dict:
     t0 = time.perf_counter()
     c = state["claim"]
-    est = calculate_repair_estimate(c["damage_type"], c["vehicle_type"], c["severity"])
+    est = calculate_repair_estimate.invoke({
+        "damage_type": c["damage_type"],
+        "vehicle_type": c["vehicle_type"],
+        "severity": c["severity"],
+    })
     return {
         "estimate": est,
         "trace": [_trace_entry("calculate_estimate", t0, "ok" if est.get("ok") else "error", f"total={est.get('total')}")],

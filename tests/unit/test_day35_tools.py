@@ -21,7 +21,7 @@ def test_tool_test_cases_json():
     }
 
     for case in cases:
-        res = fns[case["tool"]](**case["input"])
+        res = fns[case["tool"]].invoke(case["input"])
         exp = case["expected"]
         if exp == "success":
             assert res["ok"] is True
@@ -35,11 +35,15 @@ def test_tool_test_cases_json():
             assert res["coverage_result"] == exp
         elif exp == "deterministic_total":
             assert res["ok"] is True
-            assert res == fns[case["tool"]](**case["input"])
+            assert res == fns[case["tool"]].invoke(case["input"])
 
 
 def test_invalid_date_rejected():
-    res = lookup_policy_coverage("POLICY-5004", "18-10-2026", "front_bumper")
+    res = lookup_policy_coverage.invoke({
+        "policy_number": "POLICY-5004",
+        "incident_date": "18-10-2026",
+        "damage_type": "front_bumper",
+    })
     assert res["ok"] is False
     assert res["error_code"] == "INVALID_DATE"
 
