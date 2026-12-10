@@ -105,6 +105,8 @@ def record_review_decision(
     }
     new_status = status_map[decision]
     old_status = review["status"]
+    if old_status == new_status:
+        return {"ok": False, "error_code": "ALREADY_DECIDED", "review": review}
     now = _now_iso()
 
     with _connect(db_file) as conn:

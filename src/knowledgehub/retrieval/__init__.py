@@ -1,5 +1,5 @@
 from knowledgehub.retrieval.filters import allowed_access_levels, build_chroma_filter
-from knowledgehub.retrieval.search import hybrid_search, keyword_search, rerank_search, similarity_search
+from knowledgehub.retrieval.search import hybrid_search, keyword_search, similarity_search
 
 __all__ = [
     "similarity_search",

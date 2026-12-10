@@ -4,7 +4,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 
 from knowledgehub.config.settings import get_settings
 from knowledgehub.memory import add_turn, format_history
-from knowledgehub.retrieval import hybrid_search, keyword_search, rerank_search, similarity_search
+from knowledgehub.retrieval import hybrid_search, keyword_search, similarity_search
 
 SYSTEM_PROMPT = """You are KnowledgeHub, a motor claims decision-support assistant for Northstar Assurance.
 Your job is to help claims officers and reviewers understand policies, standard operating procedures (SOPs), and past claim examples using ONLY the supplied context passages.
@@ -30,7 +30,6 @@ SEARCH_FNS = {
     "dense": similarity_search,
     "bm25": keyword_search,
     "hybrid": hybrid_search,
-    "rerank": rerank_search,
 }
 
 

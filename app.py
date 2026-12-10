@@ -1,3 +1,5 @@
+import re
+
 import requests
 import streamlit as st
 
@@ -84,14 +86,20 @@ CUSTOM_CSS = """
 
     .kh-badge {
         display: inline-block;
-        padding: 0.22rem 0.65rem;
+        padding: 0.32rem 0.8rem;
         border-radius: 999px;
-        font-size: 0.76rem;
+        font-size: 0.88rem;
         font-weight: 600;
         background-color: #E6EFE9;
         color: #1B4332 !important;
         border: 1px solid #C2D6C9;
-        margin-right: 0.4rem;
+        margin-right: 0.45rem;
+        margin-bottom: 0.25rem;
+    }
+    .kh-badge-success {
+        background-color: #D8F3DC;
+        color: #1B4332 !important;
+        border: 1px solid #52B788;
     }
     .kh-badge-warn {
         background-color: #FBF1E4;
@@ -168,40 +176,36 @@ with st.sidebar:
         st.markdown('<span class="kh-badge kh-badge-warn">● API Offline</span>', unsafe_allow_html=True)
 
     st.divider()
-    role = st.selectbox("User Role", options=["claims_officer", "claims_reviewer"], index=0)
-    department = st.text_input("Department Filter", value="")
-    session_id = st.text_input("Session ID", value="demo-session-1")
+    role_options = {"User (Claims Officer)": "claims_officer", "Admin (Claims Reviewer)": "claims_reviewer"}
+    role_label = st.selectbox("User Role", options=list(role_options.keys()), index=0)
+    role = role_options[role_label]
+    is_admin = role == "claims_reviewer"
+    session_id = st.selectbox(
+        "Session ID",
+        options=["demo-session-1", "demo-session-2", "claims-session-1", "claims-session-2"],
+        index=0,
+    )
 
-    col_s1, col_s2 = st.columns(2)
-    with col_s1:
-        if st.button("View Session", use_container_width=True):
-            data, err = api_call("GET", base_url, f"/sessions/{session_id}")
-            if err:
-                st.error(err)
-            else:
-                st.session_state["session_preview"] = data
-    with col_s2:
-        if st.button("Clear Session", use_container_width=True):
-            data, err = api_call("DELETE", base_url, f"/sessions/{session_id}")
-            if err:
-                st.error(err)
-            else:
-                st.success("Session cleared")
-                st.session_state.pop("session_preview", None)
-
-    if "session_preview" in st.session_state:
-        with st.expander("Session History", expanded=False):
-            st.json(st.session_state["session_preview"])
-
-    st.divider()
-    if st.button("Run Ingestion", use_container_width=True):
-        with st.spinner("Ingesting documents..."):
-            data, err = api_call("POST", base_url, "/ingestion/run")
+    if st.button("Clear Session", use_container_width=True):
+        data, err = api_call("DELETE", base_url, f"/sessions/{session_id}")
         if err:
             st.error(err)
         else:
-            st.success("Ingestion complete")
-            st.json(data)
+            st.success("Session cleared")
+            if "chat_history" in st.session_state:
+                st.session_state["chat_history"].pop(session_id, None)
+
+    if is_admin:
+        st.divider()
+        if st.button("Run Ingestion", use_container_width=True):
+            with st.spinner("Ingesting documents..."):
+                data, err = api_call("POST", base_url, "/ingestion/run")
+            if err:
+                st.error(err)
+            else:
+                st.success("Ingestion complete")
+                if isinstance(data, dict):
+                    st.caption(f"Indexed: {data.get('documents_indexed', data.get('chunks_indexed', 'Done'))}")
 
 
 st.markdown(
@@ -214,136 +218,95 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-tab_qa, tab_search, tab_assist, tab_workflow, tab_audit = st.tabs(
+tab_qa, tab_workflow, tab_audit = st.tabs(
     [
         "💬 Knowledge Q&A",
-        "🔍 Document Search",
-        "🤖 Claims Assistant",
         "⚖️ Assessment & Review",
         "📜 Case Audit",
     ]
 )
 
 with tab_qa:
-    st.subheader("Grounded Knowledge Q&A")
+    hdr_col1, hdr_col2 = st.columns([3, 1])
+    with hdr_col1:
+        st.subheader("Grounded Knowledge Q&A")
+    with hdr_col2:
+        qa_method = st.selectbox("Retrieval Method", ["hybrid", "dense", "bm25"], key="qa_method")
 
-    q_col1, q_col2 = st.columns([3, 1])
-    with q_col1:
-        qa_question = st.text_area(
-            "Ask a policy, SOP, or claims question",
-            placeholder="e.g., What is the deductible for own-damage accidents under POL-001?",
-            height=110,
-        )
-    with q_col2:
-        qa_method = st.selectbox("Retrieval Method", ["hybrid", "rerank", "dense", "bm25"], key="qa_method")
-        qa_top_k = st.slider("Top K", min_value=1, max_value=10, value=5, key="qa_top_k")
-        qa_sources = st.multiselect(
-            "Source Types",
-            options=["policy", "sop", "historical_claim"],
-            default=[],
-            key="qa_sources",
-        )
+    if "chat_history" not in st.session_state:
+        st.session_state["chat_history"] = {}
+    session_chats = st.session_state["chat_history"].setdefault(session_id, [])
 
-    if st.button("Ask KnowledgeHub", key="btn_qa") and qa_question.strip():
-        payload = {
-            "question": qa_question.strip(),
-            "source_types": qa_sources or None,
-            "top_k": qa_top_k,
-            "session_id": session_id.strip() or None,
-            "method": qa_method,
-            "role": role,
-            "department": department.strip() or None,
-        }
-        with st.spinner("Retrieving and synthesizing grounded answer..."):
-            data, err = api_call("POST", base_url, "/knowledge/query", json_body=payload)
+    chat_box = st.container(height=400, border=True)
+    with chat_box:
+        if not session_chats:
+            st.caption("Ask a policy, SOP, claim ID (e.g. CLM-1001), or repair cost question below.")
+        for chat in session_chats:
+            with st.chat_message("user"):
+                st.markdown(chat["question"])
+            with st.chat_message("assistant"):
+                st.markdown(chat["answer"])
+                if chat["citations"]:
+                    with st.expander(f"Citations ({len(chat['citations'])})", expanded=False):
+                        for idx, c in enumerate(chat["citations"], 1):
+                            st.markdown(f"**{idx}.** `{c}`" if isinstance(c, str) else f"**{idx}.** {c}")
+
+    with st.form("qa_chat_form", clear_on_submit=True):
+        in_col1, in_col2 = st.columns([5, 1])
+        with in_col1:
+            qa_question = st.text_input(
+                "Message",
+                placeholder="Ask a policy, SOP, claim ID (CLM-1001), or repair cost question...",
+                label_visibility="collapsed",
+            )
+        with in_col2:
+            submitted = st.form_submit_button("Send", use_container_width=True)
+
+    if submitted and qa_question.strip():
+        q_text = qa_question.strip()
+        needs_tools = bool(
+            re.search(r"\bCLM-\d+\b", q_text, re.IGNORECASE)
+            or re.search(
+                r"\b(repair|estimate|cost|price|claim details|policy coverage|bumper|windscreen|door|mirror|fender|hood|headlight)\b",
+                q_text,
+                re.IGNORECASE,
+            )
+        )
+        if needs_tools:
+            with st.spinner("Running Claims Assistant tools..."):
+                data, err = api_call(
+                    "POST",
+                    base_url,
+                    "/claims/assist",
+                    json_body={"question": q_text, "max_steps": 5},
+                )
+        else:
+            payload = {
+                "question": q_text,
+                "source_types": None,
+                "top_k": 5,
+                "session_id": session_id,
+                "method": qa_method,
+                "role": role,
+            }
+            with st.spinner("Retrieving and synthesizing grounded answer..."):
+                data, err = api_call("POST", base_url, "/knowledge/query", json_body=payload)
         if err:
             st.error(err)
         else:
             answer_text = data.get("answer") or data.get("response") or str(data)
-            st.markdown(f'<div class="kh-card"><strong>Answer</strong><br><br>{answer_text}</div>', unsafe_allow_html=True)
             citations = data.get("citations") or data.get("sources") or []
-            if citations:
-                with st.expander(f"Citations ({len(citations)})", expanded=True):
-                    for idx, c in enumerate(citations, 1):
-                        st.markdown(f"**{idx}.** `{c}`" if isinstance(c, str) else f"**{idx}.** {c}")
-
-with tab_search:
-    st.subheader("Document Chunk Search")
-
-    s_col1, s_col2 = st.columns([3, 1])
-    with s_col1:
-        search_query = st.text_input(
-            "Search query",
-            placeholder="e.g., third party liability exclusions",
-        )
-    with s_col2:
-        search_method = st.selectbox("Method", ["hybrid", "rerank", "dense", "bm25"], key="search_method")
-        search_top_k = st.slider("Top K", min_value=1, max_value=15, value=5, key="search_top_k")
-        search_sources = st.multiselect(
-            "Source Types",
-            options=["policy", "sop", "historical_claim"],
-            default=[],
-            key="search_sources",
-        )
-
-    if st.button("Search Chunks", key="btn_search") and search_query.strip():
-        payload = {
-            "question": search_query.strip(),
-            "source_types": search_sources or None,
-            "top_k": search_top_k,
-            "method": search_method,
-            "role": role,
-            "department": department.strip() or None,
-        }
-        with st.spinner("Searching knowledge base..."):
-            data, err = api_call("POST", base_url, "/knowledge/search", json_body=payload)
-        if err:
-            st.error(err)
-        else:
-            results = data.get("results", [])
-            st.write(f"Found **{len(results)}** chunks using `{data.get('method', search_method)}`.")
-            for item in results:
-                st.markdown(
-                    f"""
-                    <div class="kh-card">
-                        <span class="kh-badge">{item.get('document_id', 'doc')}</span>
-                        <span class="kh-badge">{item.get('source_type', 'source')}</span>
-                        <span class="kh-badge">Page {item.get('page', 1)}</span>
-                        <span class="kh-badge">{item.get('chunk_id', '')}</span>
-                        <p style="margin-top:0.65rem; margin-bottom:0;">{item.get('text', '')}</p>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-
-with tab_assist:
-    st.subheader("Claims Tool-Calling Assistant")
-
-    assist_q = st.text_area(
-        "Ask the Claims Assistant",
-        placeholder="e.g., Check claim CLM-1004 details, policy coverage, and repair estimate.",
-        height=100,
-    )
-    max_steps = st.slider("Max Tool Steps", min_value=1, max_value=10, value=5)
-
-    if st.button("Run Claims Assistant", key="btn_assist") and assist_q.strip():
-        with st.spinner("Running tool-calling assistant..."):
-            data, err = api_call(
-                "POST",
-                base_url,
-                "/claims/assist",
-                json_body={"question": assist_q.strip(), "max_steps": max_steps},
-            )
-        if err:
-            st.error(err)
-        else:
-            answer_text = data.get("answer") or str(data)
-            st.markdown(f'<div class="kh-card">{answer_text}</div>', unsafe_allow_html=True)
+            session_chats.append({"question": q_text, "answer": answer_text, "citations": citations})
+            st.rerun()
 
 with tab_workflow:
     st.subheader("Claim Assessment & Human-in-the-Loop Review")
 
-    w_col1, w_col2 = st.columns(2)
+    if is_admin:
+        w_col1, w_col2 = st.columns(2)
+    else:
+        w_col1 = st.container()
+        w_col2 = None
     with w_col1:
         st.markdown("#### 1. Preliminary Assessment & Submit")
         claim_id = st.text_input("Claim ID", value="CLM-1004")
@@ -362,8 +325,12 @@ with tab_workflow:
                     st.error(err)
                 else:
                     st.session_state["last_assessment"] = data
+        already_submitted = (
+            isinstance(st.session_state.get("last_review_submission"), dict)
+            and st.session_state["last_review_submission"].get("claim_id") == claim_id.strip()
+        )
         with b2:
-            if st.button("Submit for Review", use_container_width=True):
+            if st.button("Submit for Review", use_container_width=True, disabled=already_submitted):
                 with st.spinner("Submitting claim for human review..."):
                     data, err = api_call(
                         "POST",
@@ -374,42 +341,89 @@ with tab_workflow:
                 if err:
                     st.error(err)
                 else:
+                    if isinstance(data, dict):
+                        data.setdefault("claim_id", claim_id.strip())
                     st.session_state["last_review_submission"] = data
+                    st.rerun()
+        if already_submitted:
+            st.info(f"Already submitted for review (Review ID: {st.session_state['last_review_submission'].get('review_id', 'N/A')}).")
 
         if "last_assessment" in st.session_state:
-            with st.expander("Preliminary Assessment Output", expanded=True):
-                st.json(st.session_state["last_assessment"])
+            res = st.session_state["last_assessment"]
+            if isinstance(res, dict):
+                cov = res.get("coverage", {})
+                est = res.get("estimate", {})
+                st.markdown(
+                    f"""
+                    <div class="kh-card">
+                        <strong>Preliminary Assessment — {res.get('claim_id', claim_id)}</strong><br><br>
+                        <span class="kh-badge">Coverage: {cov.get('coverage_result', res.get('coverage_result', 'N/A'))}</span>
+                        <span class="kh-badge">Estimate: ₹{est.get('total', res.get('estimated_total', 'N/A'))}</span>
+                        <span class="kh-badge">Status: {res.get('status', res.get('next_step', 'Pending Review'))}</span>
+                        <p style="margin-top:0.7rem; margin-bottom:0;">{res.get('summary', res.get('explanation', cov.get('explanation', '')))}</p>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
         if "last_review_submission" in st.session_state:
-            with st.expander("Submit-for-Review Output", expanded=True):
-                st.json(st.session_state["last_review_submission"])
+            sub = st.session_state["last_review_submission"]
+            if isinstance(sub, dict):
+                rev_id = sub.get("review_id", "N/A")
+                rev_status = sub.get("status", "pending")
+                badge_cls = "kh-badge-success" if "approved" in str(rev_status).lower() else "kh-badge-warn"
+                st.markdown(
+                    f"""
+                    <div class="kh-card">
+                        <strong>Submitted for Human Review</strong><br><br>
+                        <span class="kh-badge">Review ID: {rev_id}</span>
+                        <span class="kh-badge {badge_cls}">Status: {rev_status}</span>
+                        <p style="margin-top:0.7rem; margin-bottom:0;">Copy <strong>{rev_id}</strong> into the Reviewer Decision panel on the right.</p>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
-    with w_col2:
-        st.markdown("#### 2. Reviewer Decision")
-        review_id = st.text_input("Review ID", value="")
-        decision = st.selectbox("Decision", options=["approve", "override", "request_more_information"])
-        reviewer_id = st.text_input("Reviewer ID", value="REV-001")
-        reason = st.text_area("Decision Reason", placeholder="Optional rationale for the audit log...", height=85)
+    if is_admin and w_col2 is not None:
+        with w_col2:
+            st.markdown("#### 2. Reviewer Decision (Admin Only)")
+            review_id = st.text_input("Review ID", value="")
+            decision = st.selectbox("Decision", options=["approve", "override", "request_more_information"])
+            reviewer_id = st.text_input("Reviewer ID", value="REV-001")
+            reason = st.text_area("Decision Reason", placeholder="Optional rationale for the audit log...", height=85)
 
-        if st.button("Submit Review Decision", use_container_width=True):
-            if not review_id.strip():
-                st.warning("Please enter a Review ID.")
-            else:
-                with st.spinner("Recording reviewer decision..."):
-                    data, err = api_call(
-                        "POST",
-                        base_url,
-                        f"/reviews/{review_id.strip()}/decision",
-                        json_body={
-                            "decision": decision,
-                            "reviewer_id": reviewer_id.strip(),
-                            "reason": reason.strip(),
-                        },
-                    )
-                if err:
-                    st.error(err)
+            if st.button("Submit Review Decision", use_container_width=True):
+                if not review_id.strip():
+                    st.warning("Please enter a Review ID.")
                 else:
-                    st.success("Decision recorded")
-                    st.json(data)
+                    with st.spinner("Recording reviewer decision..."):
+                        data, err = api_call(
+                            "POST",
+                            base_url,
+                            f"/reviews/{review_id.strip()}/decision",
+                            json_body={
+                                "decision": decision,
+                                "reviewer_id": reviewer_id.strip(),
+                                "reason": reason.strip(),
+                            },
+                        )
+                    if err:
+                        st.error(err)
+                    else:
+                        st.success("Decision recorded")
+                        if "last_review_submission" in st.session_state and isinstance(st.session_state["last_review_submission"], dict):
+                            st.session_state["last_review_submission"]["status"] = data.get("status", decision) if isinstance(data, dict) else decision
+                        if isinstance(data, dict):
+                            st.markdown(
+                                f"""
+                                <div class="kh-card">
+                                    <span class="kh-badge">Review ID: {data.get('review_id', review_id)}</span>
+                                    <span class="kh-badge">Decision: {data.get('decision', decision)}</span>
+                                    <span class="kh-badge">Reviewer: {data.get('reviewer_id', reviewer_id)}</span>
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
+                            )
+                        st.rerun()
 
 with tab_audit:
     st.subheader("Case Audit Trail")
@@ -421,5 +435,61 @@ with tab_audit:
         if err:
             st.error(err)
         else:
-            answer_text = data.get("answer") or str(data)
-            st.markdown(f'<div class="kh-card">{answer_text}</div>', unsafe_allow_html=True)
+            events = data.get("events", data) if isinstance(data, dict) else data
+            if not events:
+                st.info("No audit events found for this case yet.")
+            elif isinstance(events, list):
+                latest_status = events[-1].get("new_status", "awaiting_human_review")
+                if latest_status == "awaiting_human_review":
+                    step_idx = 2
+                    final_label = "3. Decision Recorded"
+                else:
+                    step_idx = 3
+                    final_label = f"3. {latest_status.replace('_', ' ').title()}"
+
+                def _node_style(n: int) -> str:
+                    if n < step_idx:
+                        return "background:#D8F3DC; color:#1B4332; border:2px solid #52B788;"
+                    if n == step_idx:
+                        if n == 2:
+                            return "background:#F4D35E; color:#1E2923; border:2px solid #B08968; font-weight:700;"
+                        return "background:#1B4332; color:#FAF6F0; border:2px solid #1B4332; font-weight:700;"
+                    return "background:#F2ECE1; color:#6B705C; border:1px dashed #C9BFA9;"
+
+                st.markdown(
+                    f"""
+                    <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; margin:0.75rem 0 1.1rem 0;">
+                        <div style="padding:0.6rem 1rem; border-radius:10px; {_node_style(1)}">1. Submitted</div>
+                        <span style="font-weight:700; color:#1B4332;">→</span>
+                        <div style="padding:0.6rem 1rem; border-radius:10px; {_node_style(2)}">2. Awaiting Human Review (Wait Node)</div>
+                        <span style="font-weight:700; color:#1B4332;">→</span>
+                        <div style="padding:0.6rem 1rem; border-radius:10px; {_node_style(3)}">{final_label}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                st.caption(f"Showing {len(events)} audit events (latest first)")
+                for idx, ev in enumerate(reversed(events), 1):
+                    dec = ev.get("decision", "event")
+                    actor = ev.get("actor_id", "system")
+                    rev_id = ev.get("review_id", "")
+                    old_s = ev.get("old_status")
+                    new_s = ev.get("new_status", "")
+                    transition = f"{old_s} → {new_s}" if old_s else new_s
+                    ts = ev.get("timestamp", "")[:19].replace("T", " ")
+                    reason_text = ev.get("reason") or "No reason provided"
+                    dec_cls = "kh-badge-success" if dec == "approve" else "kh-badge"
+                    st.markdown(
+                        f"""
+                        <div class="kh-card">
+                            <span class="kh-badge">#{idx}</span>
+                            <span class="kh-badge {dec_cls}">{dec.upper()}</span>
+                            <span class="kh-badge">By: {actor}</span>
+                            <span class="kh-badge">{rev_id}</span>
+                            <span class="kh-badge">{ts}</span>
+                            <p style="margin-top:0.65rem; margin-bottom:0.25rem;"><strong>Status:</strong> {transition}</p>
+                            <p style="margin-top:0; margin-bottom:0;"><strong>Details:</strong> {reason_text}</p>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )

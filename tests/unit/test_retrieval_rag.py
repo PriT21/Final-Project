@@ -6,7 +6,7 @@ import knowledgehub.api.main as api_main
 import knowledgehub.rag.chain as rag_chain
 import knowledgehub.retrieval.search as search_mod
 from knowledgehub.rag import answer_question
-from knowledgehub.retrieval import hybrid_search, rerank_search
+from knowledgehub.retrieval import hybrid_search
 
 
 def _doc(chunk_id: str, doc_id: str, text: str) -> Document:
@@ -70,14 +70,4 @@ def test_post_knowledge_query_endpoint(monkeypatch):
     assert body["citations"][0]["document_id"] == "POL-001"
 
 
-def test_rerank_search_reorders_hybrid_candidates(monkeypatch):
-    d1 = _doc("HIST-002-chunk-01", "HIST-002", "Historical claim")
-    d2 = _doc("SOP-004-chunk-00", "SOP-004", "Repair estimate validation")
-    monkeypatch.setattr(search_mod, "hybrid_search", lambda q, source_types=None, k=10: [d1, d2])
 
-    class FakeReranker:
-        def compress_documents(self, docs, query):
-            return [docs[1], docs[0]]
-
-    reranked = rerank_search("validate repair estimate", k=2, reranker=FakeReranker())
-    assert [d.metadata["chunk_id"] for d in reranked] == ["SOP-004-chunk-00", "HIST-002-chunk-01"]

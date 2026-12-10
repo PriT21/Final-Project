@@ -8,19 +8,18 @@ from knowledgehub.agents import run_claim_assistant
 from knowledgehub.ingestion import index_documents
 from knowledgehub.memory import clear_session, get_recent_messages
 from knowledgehub.rag import answer_question
-from knowledgehub.retrieval import hybrid_search, keyword_search, rerank_search, similarity_search
+from knowledgehub.retrieval import hybrid_search, keyword_search, similarity_search
 from knowledgehub.services import get_case_audit
 from knowledgehub.workflows import decide_review, run_preliminary_assessment, submit_for_review
 
 app = FastAPI(title="KnowledgeHub API")
 
-RetrievalMethod = Literal["dense", "bm25", "hybrid", "rerank"]
+RetrievalMethod = Literal["dense", "bm25", "hybrid"]
 
 SEARCH_FNS = {
     "dense": similarity_search,
     "bm25": keyword_search,
     "hybrid": hybrid_search,
-    "rerank": rerank_search,
 }
 
 
