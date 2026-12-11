@@ -1,5 +1,3 @@
-import re
-
 import requests
 import streamlit as st
 
@@ -148,6 +146,26 @@ CUSTOM_CSS = """
     button[data-baseweb="tab"][aria-selected="true"] * {
         color: #FAF6F0 !important;
     }
+
+    [data-testid="stChatMessage"] {
+        background-color: #FFFFFF !important;
+        border: 1px solid var(--border-sand) !important;
+        border-left: 4px solid var(--green-sage) !important;
+        border-radius: 12px !important;
+        padding: 0.75rem 1rem !important;
+        margin-bottom: 0.6rem !important;
+        box-shadow: 0 2px 6px rgba(27, 67, 50, 0.05) !important;
+    }
+    [data-testid="stChatMessage"]:has([data-testid="chatAvatarIcon-user"]) {
+        background-color: #E8F0EB !important;
+        border-left: 4px solid var(--green-deep) !important;
+    }
+    [data-testid="stForm"] {
+        background-color: var(--bg-ivory) !important;
+        border: 1px solid var(--border-sand) !important;
+        border-radius: 12px !important;
+        padding: 0.65rem 0.85rem !important;
+    }
 </style>
 """
 
@@ -237,65 +255,47 @@ with tab_qa:
         st.session_state["chat_history"] = {}
     session_chats = st.session_state["chat_history"].setdefault(session_id, [])
 
-    chat_box = st.container(height=400, border=True)
-    with chat_box:
-        if not session_chats:
-            st.caption("Ask a policy, SOP, claim ID (e.g. CLM-1001), or repair cost question below.")
-        for chat in session_chats:
-            with st.chat_message("user"):
-                st.markdown(chat["question"])
-            with st.chat_message("assistant"):
-                st.markdown(chat["answer"])
-                if chat["citations"]:
-                    with st.expander(f"Citations ({len(chat['citations'])})", expanded=False):
-                        for idx, c in enumerate(chat["citations"], 1):
-                            st.markdown(f"**{idx}.** `{c}`" if isinstance(c, str) else f"**{idx}.** {c}")
-
-    with st.form("qa_chat_form", clear_on_submit=True):
-        in_col1, in_col2 = st.columns([5, 1])
-        with in_col1:
-            qa_question = st.text_input(
-                "Message",
-                placeholder="Ask a policy, SOP, claim ID (CLM-1001), or repair cost question...",
-                label_visibility="collapsed",
-            )
-        with in_col2:
-            submitted = st.form_submit_button("Send", use_container_width=True)
-
-    if submitted and qa_question.strip():
-        q_text = qa_question.strip()
-        needs_tools = bool(
-            re.search(r"\bCLM-\d+\b", q_text, re.IGNORECASE)
-            or re.search(
-                r"\b(repair|estimate|cost|price|claim details|policy coverage|bumper|windscreen|door|mirror|fender|hood|headlight)\b",
-                q_text,
-                re.IGNORECASE,
-            )
-        )
-        if needs_tools:
-            with st.spinner("Running Claims Assistant tools..."):
-                data, err = api_call(
-                    "POST",
-                    base_url,
-                    "/claims/assist",
-                    json_body={"question": q_text, "max_steps": 5},
+    with st.container(border=True):
+        chat_box = st.container(height=340, border=False)
+        with chat_box:
+            if not session_chats:
+                st.markdown(
+                    """
+                    <div style="text-align:center; padding:3.5rem 1rem; color:#4A5D52;">
+                        <div style="font-size:1.6rem; margin-bottom:0.4rem;">🌿</div>
+                        <div style="font-weight:700; color:#1B4332; font-size:1.05rem;">How can KnowledgeHub help today?</div>
+                        <div style="font-size:0.88rem; margin-top:0.3rem;">Try asking about <strong>POL-001</strong>, a claim like <strong>CLM-1004</strong>, or a <strong>front bumper repair cost</strong>.</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
                 )
-        else:
-            payload = {
-                "question": q_text,
-                "source_types": None,
-                "top_k": 5,
-                "session_id": session_id,
-                "method": qa_method,
-                "role": role,
-            }
-            with st.spinner("Retrieving and synthesizing grounded answer..."):
-                data, err = api_call("POST", base_url, "/knowledge/query", json_body=payload)
+            for chat in session_chats:
+                with st.chat_message("user"):
+                    st.markdown(chat["question"])
+                with st.chat_message("assistant"):
+                    st.markdown(chat["answer"])
+                    if chat["citations"]:
+                        with st.expander(f"Citations ({len(chat['citations'])})", expanded=False):
+                            for idx, c in enumerate(chat["citations"], 1):
+                                st.markdown(f"**{idx}.** `{c}`" if isinstance(c, str) else f"**{idx}.** {c}")
+
+        qa_question = st.chat_input("Ask KnowledgeHub about policies, SOPs, CLM-1004, or repair costs...")
+
+    if qa_question and qa_question.strip():
+        q_text = qa_question.strip()
+        payload = {
+            "question": q_text,
+            "session_id": session_id,
+            "role": role,
+            "method": qa_method,
+        }
+        with st.spinner("Routing & generating response..."):
+            data, err = api_call("POST", base_url, "/chat", json_body=payload)
         if err:
             st.error(err)
         else:
-            answer_text = data.get("answer") or data.get("response") or str(data)
-            citations = data.get("citations") or data.get("sources") or []
+            answer_text = data.get("answer") or str(data)
+            citations = data.get("citations") or []
             session_chats.append({"question": q_text, "answer": answer_text, "citations": citations})
             st.rerun()
 
@@ -382,6 +382,11 @@ with tab_workflow:
                     """,
                     unsafe_allow_html=True,
                 )
+                msgs = sub.get("messages", [])
+                if msgs:
+                    with st.expander(f"Multi-Agent Message State ({len(msgs)})", expanded=True):
+                        for m in msgs:
+                            st.markdown(f"**{m.get('name', 'agent')}:** {m.get('content', '')}")
 
     if is_admin and w_col2 is not None:
         with w_col2:
@@ -412,6 +417,8 @@ with tab_workflow:
                         st.success("Decision recorded")
                         if "last_review_submission" in st.session_state and isinstance(st.session_state["last_review_submission"], dict):
                             st.session_state["last_review_submission"]["status"] = data.get("status", decision) if isinstance(data, dict) else decision
+                            if isinstance(data, dict) and data.get("messages"):
+                                st.session_state["last_review_submission"]["messages"] = data["messages"]
                         if isinstance(data, dict):
                             st.markdown(
                                 f"""

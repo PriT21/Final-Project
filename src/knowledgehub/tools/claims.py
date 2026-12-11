@@ -16,7 +16,7 @@ def read_db_file(name):
 def get_claim_details(claim_id: str) -> dict:
     """Fetch claim details by claim ID."""
     for item in read_db_file("claims.json"):
-        if item["claim_id"] == claim_id:
+        if item["claim_id"].upper() == claim_id.strip().upper():
             return {
                 "ok": True,
                 "claim_id": item["claim_id"],
@@ -31,7 +31,12 @@ def get_claim_details(claim_id: str) -> dict:
                 "evidence_present": item.get("evidence_present", []),
                 "evidence_missing": item.get("evidence_missing", []),
             }
-    return {"ok": False, "error_code": "CLAIM_NOT_FOUND", "claim_id": claim_id}
+    return {
+        "ok": False,
+        "error_code": "CLAIM_NOT_FOUND",
+        "claim_id": claim_id,
+        "available_claim_ids": [c["claim_id"] for c in read_db_file("claims.json")],
+    }
 
 
 def _coverage_output(policy_number, active, result, doc_id, rule_id, explanation):
@@ -48,16 +53,35 @@ def _coverage_output(policy_number, active, result, doc_id, rule_id, explanation
 
 
 @tool
+def get_policy_details(policy_number: str) -> dict:
+    """Fetch policy details by policy number (e.g. POLICY-5002)."""
+    for row in read_db_file("policies.json"):
+        if row["policy_number"].upper() == policy_number.strip().upper():
+            return {"ok": True, **row}
+    return {
+        "ok": False,
+        "error_code": "POLICY_NOT_FOUND",
+        "policy_number": policy_number,
+        "available_policy_numbers": [p["policy_number"] for p in read_db_file("policies.json")],
+    }
+
+
+@tool
 def lookup_policy_coverage(policy_number: str, incident_date: str, damage_type: str) -> dict:
     """Check policy period and coverage rules for an incident."""
     policy = None
     for row in read_db_file("policies.json"):
-        if row["policy_number"] == policy_number:
+        if row["policy_number"].upper() == policy_number.strip().upper():
             policy = row
             break
 
     if policy is None:
-        return {"ok": False, "error_code": "POLICY_NOT_FOUND", "policy_number": policy_number}
+        return {
+        "ok": False,
+        "error_code": "POLICY_NOT_FOUND",
+        "policy_number": policy_number,
+        "available_policy_numbers": [p["policy_number"] for p in read_db_file("policies.json")],
+    }
 
     try:
         inc_date = date.fromisoformat(incident_date)
@@ -106,7 +130,13 @@ def calculate_repair_estimate(damage_type: str, vehicle_type: str, severity: str
             break
 
     if not damage_info or labour_rate is None or multiplier is None:
-        return {"ok": False, "error_code": "VALIDATION_ERROR"}
+        return {
+            "ok": False,
+            "error_code": "VALIDATION_ERROR",
+            "available_damage_types": list(rate_card["damage_types"].keys()),
+            "available_vehicle_types": list(rate_card["labour_rate_per_hour"].keys()),
+            "available_severities": list(rate_card["severity_multiplier"].keys()),
+        }
 
     line_items = {}
     parts_total = 0.0
@@ -136,4 +166,4 @@ def calculate_repair_estimate(damage_type: str, vehicle_type: str, severity: str
     }
 
 
-TOOLS = [get_claim_details, lookup_policy_coverage, calculate_repair_estimate]
+TOOLS = [get_claim_details, get_policy_details, lookup_policy_coverage, calculate_repair_estimate]

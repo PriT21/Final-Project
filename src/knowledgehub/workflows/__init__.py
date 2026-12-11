@@ -1,21 +1,20 @@
-from knowledgehub.workflows.assessment import (
-    ClaimAssessmentState,
-    build_assessment_graph,
+from knowledgehub.workflows.graph import build_claim_graph as build_assessment_graph
+from knowledgehub.workflows.graph import build_claim_graph as build_review_graph
+from knowledgehub.workflows.nodes import (
     calculate_estimate,
     check_policy,
     load_claim,
     prepare_assessment,
     retrieve_evidence,
     route_assessment,
-    run_preliminary_assessment,
 )
 from knowledgehub.workflows.review import (
-    HumanReviewState,
-    build_review_graph,
     decide_review,
+    run_preliminary_assessment,
     submit_for_review,
 )
-from knowledgehub.workflows.specialist_graph import build_specialist_graph
+from knowledgehub.workflows.state import ClaimWorkflowState as ClaimAssessmentState
+from knowledgehub.workflows.state import ClaimWorkflowState as HumanReviewState
 
 __all__ = [
     "ClaimAssessmentState",
@@ -29,7 +28,6 @@ __all__ = [
     "run_preliminary_assessment",
     "HumanReviewState",
     "build_review_graph",
-    "build_specialist_graph",
     "submit_for_review",
     "decide_review",
 ]
