@@ -11,15 +11,15 @@ def load_metadata_map(settings=None) -> dict[str, dict]:
     meta_path = cfg.project_root / "data" / "metadata" / "document_metadata.json"
     rows = json.loads(meta_path.read_text(encoding="utf-8"))
 
-    meta_by_name = {}
-    for row in rows:
-        name = Path(row["file_pdf"]).name
-        clean_meta = {}
-        for k, v in row.items():
-            if k not in {"file_pdf", "file_txt_mirror"} and v is not None:
-                clean_meta[k] = v
-        meta_by_name[name] = clean_meta
-    return meta_by_name
+    metadata_by_filename = {}
+    for entry in rows:
+        pdf_filename = Path(entry["file_pdf"]).name
+        filtered_metadata = {}
+        for field_name, field_value in entry.items():
+            if field_name not in {"file_pdf", "file_txt_mirror"} and field_value is not None:
+                filtered_metadata[field_name] = field_value
+        metadata_by_filename[pdf_filename] = filtered_metadata
+    return metadata_by_filename
 
 
 def validate_metadata(docs):

@@ -104,6 +104,37 @@ CUSTOM_CSS = """
         color: #8A531E !important;
         border: 1px solid #E5C8A6;
     }
+    .kh-badge-danger {
+        background-color: #FADBD8;
+        color: #922B21 !important;
+        border: 1px solid #E6B0AA;
+    }
+    .kh-square-card {
+        background-color: #FFFFFF;
+        border: 1px solid var(--border-sand);
+        border-radius: 6px;
+        overflow: hidden;
+        margin-bottom: 0.9rem;
+        box-shadow: 0 2px 8px rgba(30, 41, 35, 0.06);
+    }
+    .kh-square-hdr {
+        background-color: var(--green-deep);
+        color: #F4D35E !important;
+        font-weight: 800;
+        padding: 0.65rem 1rem;
+        font-size: 0.98rem;
+    }
+    .kh-square-body {
+        padding: 0.95rem 1rem;
+        color: var(--ink);
+    }
+    .kh-agent-box {
+        background-color: #EAF2ED;
+        border: 1px solid #B7D1C1;
+        border-radius: 6px;
+        padding: 0.9rem 1.1rem;
+        margin-bottom: 0.9rem;
+    }
 
     .stButton > button {
         background-color: var(--green-deep) !important;
@@ -236,20 +267,18 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-tab_qa, tab_workflow, tab_audit = st.tabs(
+tab_qa, tab_lookup, tab_workflow, tab_reviewer, tab_audit = st.tabs(
     [
         "💬 Knowledge Q&A",
+        "🔎 Lookup & Calculator",
         "⚖️ Assessment & Review",
+        "🛡️ Reviewer Queue",
         "📜 Case Audit",
     ]
 )
 
 with tab_qa:
-    hdr_col1, hdr_col2 = st.columns([3, 1])
-    with hdr_col1:
-        st.subheader("Grounded Knowledge Q&A")
-    with hdr_col2:
-        qa_method = st.selectbox("Retrieval Method", ["hybrid", "dense", "bm25"], key="qa_method")
+    st.subheader("Grounded Knowledge Q&A")
 
     if "chat_history" not in st.session_state:
         st.session_state["chat_history"] = {}
@@ -285,12 +314,13 @@ with tab_qa:
         q_text = qa_question.strip()
         payload = {
             "question": q_text,
+            "source_types": None,
+            "top_k": 5,
             "session_id": session_id,
             "role": role,
-            "method": qa_method,
         }
-        with st.spinner("Routing & generating response..."):
-            data, err = api_call("POST", base_url, "/chat", json_body=payload)
+        with st.spinner("Retrieving and synthesizing grounded answer..."):
+            data, err = api_call("POST", base_url, "/knowledge/query", json_body=payload)
         if err:
             st.error(err)
         else:
@@ -299,138 +329,335 @@ with tab_qa:
             session_chats.append({"question": q_text, "answer": answer_text, "citations": citations})
             st.rerun()
 
-with tab_workflow:
-    st.subheader("Claim Assessment & Human-in-the-Loop Review")
+with tab_lookup:
+    st.subheader("Claims, Policy & Repair Cost Lookup")
 
-    if is_admin:
-        w_col1, w_col2 = st.columns(2)
-    else:
-        w_col1 = st.container()
-        w_col2 = None
-    with w_col1:
-        st.markdown("#### 1. Preliminary Assessment & Submit")
-        claim_id = st.text_input("Claim ID", value="CLM-1004")
+    l_col1, l_col2 = st.columns(2)
+    with l_col1:
+        st.markdown("#### 1. Find Record")
+        lookup_types = ["Claim", "Policy", "Historical Claim"] if is_admin else ["Claim", "Policy"]
+        record_type = st.selectbox("Record Type", options=lookup_types)
 
-        b1, b2 = st.columns(2)
-        with b1:
-            if st.button("Run Preliminary Assessment", use_container_width=True):
-                with st.spinner("Running preliminary assessment..."):
-                    data, err = api_call(
-                        "POST",
-                        base_url,
-                        f"/claims/{claim_id.strip()}/preliminary-assessment",
-                        params={"role": role},
+        if record_type == "Claim":
+            id_options = [f"CLM-{i}" for i in range(1001, 1011)]
+        elif record_type == "Policy":
+            id_options = [f"POLICY-{i}" for i in range(5001, 5009)]
+        else:
+            id_options = [f"HIST-00{i}" for i in range(1, 9)]
+
+        selected_id = st.selectbox("Select ID", options=id_options)
+
+        if st.button("Find Details", use_container_width=True):
+            if record_type == "Claim":
+                data, err = api_call("GET", base_url, f"/claims/{selected_id}")
+                if err:
+                    st.error(err)
+                elif not data.get("ok"):
+                    st.warning(f"Claim {selected_id} not found.")
+                else:
+                    st.markdown(
+                        f"""
+                        <div class="kh-card">
+                            <strong>{data['claim_id']}</strong> — {data.get('status', '')}<br><br>
+                            <span class="kh-badge">Policy: {data.get('policy_number')}</span>
+                            <span class="kh-badge">Vehicle: {data.get('vehicle_type')}</span>
+                            <span class="kh-badge">Damage: {data.get('damage_type')}</span>
+                            <span class="kh-badge">Severity: {data.get('severity')}</span>
+                            <p style="margin-top:0.7rem;"><strong>Description:</strong> {data.get('reported_description', '')}</p>
+                            <p style="margin-bottom:0;"><strong>Stored Estimate:</strong> ₹{data.get('stored_estimate', 'N/A')}</p>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
                     )
+            elif record_type == "Policy":
+                data, err = api_call("GET", base_url, f"/policies/{selected_id}")
+                if err:
+                    st.error(err)
+                elif not data.get("ok"):
+                    st.warning(f"Policy {selected_id} not found.")
+                else:
+                    st.markdown(
+                        f"""
+                        <div class="kh-card">
+                            <strong>{data['policy_number']}</strong> ({data.get('document_id', '')})<br><br>
+                            <span class="kh-badge">Type: {data.get('policy_type')}</span>
+                            <span class="kh-badge">Status: {data.get('status')}</span>
+                            <p style="margin-top:0.7rem; margin-bottom:0;"><strong>Period:</strong> {data.get('effective_date')} to {data.get('expiry_date')}</p>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+            else:
+                data, err = api_call(
+                    "POST",
+                    base_url,
+                    "/knowledge/search",
+                    json_body={"question": selected_id, "source_types": ["historical_claim"], "top_k": 3, "method": "bm25", "role": role},
+                )
                 if err:
                     st.error(err)
                 else:
-                    st.session_state["last_assessment"] = data
-        already_submitted = (
-            isinstance(st.session_state.get("last_review_submission"), dict)
-            and st.session_state["last_review_submission"].get("claim_id") == claim_id.strip()
+                    results = [r for r in data.get("results", []) if r.get("document_id") == selected_id] or data.get("results", [])
+                    if not results:
+                        st.info("No matching historical claim chunks found.")
+                    for item in results:
+                        st.markdown(
+                            f"""
+                            <div class="kh-card">
+                                <span class="kh-badge">{item.get('document_id')}</span>
+                                <span class="kh-badge">Page {item.get('page', 1)}</span>
+                                <p style="margin-top:0.65rem; margin-bottom:0;">{item.get('text', '')}</p>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+
+    with l_col2:
+        st.markdown("#### 2. Repair Cost Calculator")
+        calc_damages = st.multiselect(
+            "Damage Types (select one or more)",
+            options=["front_bumper", "rear_bumper", "windscreen", "side_mirror", "door_panel", "headlight", "fender", "hood"],
+            default=["front_bumper"],
+            format_func=lambda x: x.replace("_", " ").title(),
         )
-        with b2:
-            if st.button("Submit for Review", use_container_width=True, disabled=already_submitted):
-                with st.spinner("Submitting claim for human review..."):
+        c_sub1, c_sub2 = st.columns(2)
+        with c_sub1:
+            calc_vehicle = st.selectbox(
+                "Vehicle Type",
+                options=["sedan", "suv", "hatchback", "two_wheeler"],
+                format_func=lambda x: x.replace("_", " ").title(),
+            )
+        with c_sub2:
+            calc_severity = st.selectbox(
+                "Severity",
+                options=["low", "moderate", "high"],
+                index=1,
+                format_func=lambda x: x.title(),
+            )
+
+        if st.button("Calculate Repair Cost", use_container_width=True, key="btn_calc"):
+            if not calc_damages:
+                st.warning("Please select at least one damage type.")
+            else:
+                total_parts = total_labour = total_tax = grand_total = 0.0
+                currency = "INR"
+                all_items = []
+                calc_err = None
+                for dmg in calc_damages:
                     data, err = api_call(
                         "POST",
                         base_url,
-                        f"/claims/{claim_id.strip()}/submit-for-review",
-                        params={"role": role},
+                        "/tools/repair-estimate",
+                        json_body={"damage_type": dmg, "vehicle_type": calc_vehicle, "severity": calc_severity},
                     )
-                if err:
-                    st.error(err)
-                else:
-                    if isinstance(data, dict):
-                        data.setdefault("claim_id", claim_id.strip())
-                    st.session_state["last_review_submission"] = data
-                    st.rerun()
-        if already_submitted:
-            st.info(f"Already submitted for review (Review ID: {st.session_state['last_review_submission'].get('review_id', 'N/A')}).")
+                    if err or not data.get("ok"):
+                        calc_err = err or f"Could not calculate estimate for {dmg}."
+                        break
+                    total_parts += data["parts"]
+                    total_labour += data["labour"]
+                    total_tax += data["tax"]
+                    grand_total += data["total"]
+                    currency = data.get("currency", "INR")
+                    for k, v in data.get("line_items", {}).items():
+                        all_items.append((f"{dmg.replace('_', ' ').title()} — {k.replace('_', ' ').title()}", v))
 
-        if "last_assessment" in st.session_state:
-            res = st.session_state["last_assessment"]
-            if isinstance(res, dict):
-                cov = res.get("coverage", {})
-                est = res.get("estimate", {})
-                st.markdown(
-                    f"""
-                    <div class="kh-card">
-                        <strong>Preliminary Assessment — {res.get('claim_id', claim_id)}</strong><br><br>
+                if calc_err:
+                    st.error(calc_err)
+                else:
+                    rows_html = "".join(
+                        f"""
+                        <div style="display:flex; justify-content:space-between; padding:0.45rem 0.65rem; border-radius:6px; background:{'#FAF6F0' if i % 2 == 0 else '#FFFFFF'};">
+                            <span style="color:#1E2923; font-weight:500;">{label}</span>
+                            <span style="color:#1B4332; font-weight:700;">₹{val:,.2f}</span>
+                        </div>
+                        """
+                        for i, (label, val) in enumerate(all_items)
+                    )
+                    st.markdown(
+                        f"""
+                        <div style="background:linear-gradient(135deg, #163829 0%, #2D6A4F 100%); color:#FAF6F0; padding:1.1rem 1.3rem; border-radius:12px; margin-top:0.75rem; margin-bottom:0.75rem;">
+                            <div style="font-size:0.82rem; color:#E3DDD1; text-transform:uppercase; letter-spacing:0.05em;">Estimated Total ({currency})</div>
+                            <div style="font-size:1.85rem; font-weight:800; color:#F4D35E; margin-top:0.15rem;">₹{grand_total:,.2f}</div>
+                        </div>
+                        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:0.5rem; margin-bottom:0.75rem;">
+                            <div style="background:#E8F0EB; border:1px solid #C2D6C9; border-radius:10px; padding:0.6rem; text-align:center;">
+                                <div style="font-size:0.75rem; color:#4A5D52;">Parts</div>
+                                <div style="font-weight:700; color:#1B4332;">₹{total_parts:,.2f}</div>
+                            </div>
+                            <div style="background:#F2ECE1; border:1px solid #D5CBB8; border-radius:10px; padding:0.6rem; text-align:center;">
+                                <div style="font-size:0.75rem; color:#4A5D52;">Labour</div>
+                                <div style="font-weight:700; color:#1E2923;">₹{total_labour:,.2f}</div>
+                            </div>
+                            <div style="background:#FBF1E4; border:1px solid #E5C8A6; border-radius:10px; padding:0.6rem; text-align:center;">
+                                <div style="font-size:0.75rem; color:#8A531E;">Tax</div>
+                                <div style="font-weight:700; color:#8A531E;">₹{total_tax:,.2f}</div>
+                            </div>
+                        </div>
+                        <div class="kh-card" style="padding:0.75rem 0.9rem;">
+                            <div style="font-weight:700; color:#1B4332; margin-bottom:0.4rem;">Itemized Breakdown</div>
+                            {rows_html}
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+with tab_workflow:
+    st.subheader("Preliminary Claim Assessment & Submission")
+
+    claim_id = st.text_input("Claim ID", value="CLM-1004")
+
+    b1, b2 = st.columns(2)
+    with b1:
+        if st.button("Run Preliminary Assessment", use_container_width=True):
+            with st.spinner("Running preliminary assessment..."):
+                data, err = api_call(
+                    "POST",
+                    base_url,
+                    f"/claims/{claim_id.strip()}/preliminary-assessment",
+                    params={"role": role},
+                )
+            if err:
+                st.error(err)
+            else:
+                st.session_state["last_assessment"] = data
+
+    already_submitted = (
+        isinstance(st.session_state.get("last_review_submission"), dict)
+        and st.session_state["last_review_submission"].get("claim_id") == claim_id.strip()
+    )
+    with b2:
+        if st.button("Submit for Review", use_container_width=True, disabled=already_submitted):
+            with st.spinner("Submitting claim for human review..."):
+                data, err = api_call(
+                    "POST",
+                    base_url,
+                    f"/claims/{claim_id.strip()}/submit-for-review",
+                    params={"role": role},
+                )
+            if err:
+                st.error(err)
+            else:
+                if isinstance(data, dict):
+                    data.setdefault("claim_id", claim_id.strip())
+                st.session_state["last_review_submission"] = data
+                st.rerun()
+    if already_submitted:
+        st.info(f"Already submitted for review (Review ID: {st.session_state['last_review_submission'].get('review_id', 'N/A')}).")
+
+    if "last_assessment" in st.session_state:
+        res = st.session_state["last_assessment"]
+        if isinstance(res, dict):
+            cov = res.get("coverage", {})
+            est = res.get("estimate", {})
+            st.markdown(
+                f"""
+                <div class="kh-square-card">
+                    <div class="kh-square-hdr">Preliminary Assessment — {res.get('claim_id', claim_id)}</div>
+                    <div class="kh-square-body">
                         <span class="kh-badge">Coverage: {cov.get('coverage_result', res.get('coverage_result', 'N/A'))}</span>
                         <span class="kh-badge">Estimate: ₹{est.get('total', res.get('estimated_total', 'N/A'))}</span>
                         <span class="kh-badge">Status: {res.get('status', res.get('next_step', 'Pending Review'))}</span>
                         <p style="margin-top:0.7rem; margin-bottom:0;">{res.get('summary', res.get('explanation', cov.get('explanation', '')))}</p>
                     </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-        if "last_review_submission" in st.session_state:
-            sub = st.session_state["last_review_submission"]
-            if isinstance(sub, dict):
-                rev_id = sub.get("review_id", "N/A")
-                rev_status = sub.get("status", "pending")
-                badge_cls = "kh-badge-success" if "approved" in str(rev_status).lower() else "kh-badge-warn"
-                st.markdown(
-                    f"""
-                    <div class="kh-card">
-                        <strong>Submitted for Human Review</strong><br><br>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+    if "last_review_submission" in st.session_state:
+        sub = st.session_state["last_review_submission"]
+        if isinstance(sub, dict):
+            rev_id = sub.get("review_id", "N/A")
+            rev_status = sub.get("status", "pending")
+            s_low = str(rev_status).lower()
+            badge_cls = "kh-badge-success" if "approved" in s_low else ("kh-badge-danger" if "declined" in s_low else "kh-badge-warn")
+            st.markdown(
+                f"""
+                <div class="kh-square-card">
+                    <div class="kh-square-hdr">Submitted for Human Review</div>
+                    <div class="kh-square-body">
                         <span class="kh-badge">Review ID: {rev_id}</span>
                         <span class="kh-badge {badge_cls}">Status: {rev_status}</span>
-                        <p style="margin-top:0.7rem; margin-bottom:0;">Copy <strong>{rev_id}</strong> into the Reviewer Decision panel on the right.</p>
+                        <p style="margin-top:0.7rem; margin-bottom:0;">Admins can review this directly in the <strong>🛡️ Reviewer Queue</strong> tab.</p>
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            msgs = sub.get("messages", [])
+            if msgs:
+                rows = "".join(
+                    f"<p style='margin:0.3rem 0;'><strong>{m.get('name', 'agent')}:</strong> {m.get('content', '')}</p>"
+                    for m in msgs
+                )
+                st.markdown(
+                    f"""
+                    <div class="kh-agent-box">
+                        <div style="font-weight:800; color:#1B4332; margin-bottom:0.45rem;">Multi-Agent Message State ({len(msgs)})</div>
+                        {rows}
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
-                msgs = sub.get("messages", [])
-                if msgs:
-                    with st.expander(f"Multi-Agent Message State ({len(msgs)})", expanded=True):
-                        for m in msgs:
-                            st.markdown(f"**{m.get('name', 'agent')}:** {m.get('content', '')}")
 
-    if is_admin and w_col2 is not None:
-        with w_col2:
-            st.markdown("#### 2. Reviewer Decision (Admin Only)")
-            review_id = st.text_input("Review ID", value="")
-            decision = st.selectbox("Decision", options=["approve", "override", "request_more_information"])
-            reviewer_id = st.text_input("Reviewer ID", value="REV-001")
-            reason = st.text_area("Decision Reason", placeholder="Optional rationale for the audit log...", height=85)
-
-            if st.button("Submit Review Decision", use_container_width=True):
-                if not review_id.strip():
-                    st.warning("Please enter a Review ID.")
-                else:
-                    with st.spinner("Recording reviewer decision..."):
-                        data, err = api_call(
-                            "POST",
-                            base_url,
-                            f"/reviews/{review_id.strip()}/decision",
-                            json_body={
-                                "decision": decision,
-                                "reviewer_id": reviewer_id.strip(),
-                                "reason": reason.strip(),
-                            },
-                        )
-                    if err:
-                        st.error(err)
-                    else:
-                        st.success("Decision recorded")
-                        if "last_review_submission" in st.session_state and isinstance(st.session_state["last_review_submission"], dict):
-                            st.session_state["last_review_submission"]["status"] = data.get("status", decision) if isinstance(data, dict) else decision
-                            if isinstance(data, dict) and data.get("messages"):
-                                st.session_state["last_review_submission"]["messages"] = data["messages"]
-                        if isinstance(data, dict):
-                            st.markdown(
-                                f"""
-                                <div class="kh-card">
-                                    <span class="kh-badge">Review ID: {data.get('review_id', review_id)}</span>
-                                    <span class="kh-badge">Decision: {data.get('decision', decision)}</span>
-                                    <span class="kh-badge">Reviewer: {data.get('reviewer_id', reviewer_id)}</span>
-                                </div>
-                                """,
-                                unsafe_allow_html=True,
+with tab_reviewer:
+    st.subheader("Pending Human Reviews (Admin Only)")
+    if not is_admin:
+        st.info("Switch to **Admin (Claims Reviewer)** in the sidebar to view and decide pending reviews.")
+    else:
+        pending_data, pending_err = api_call("GET", base_url, "/reviews/pending")
+        if pending_err:
+            st.error(pending_err)
+        else:
+            pending_list = pending_data.get("reviews", [])
+            if not pending_list:
+                st.success("All caught up! No pending reviews awaiting verification.")
+            else:
+                st.caption(f"{len(pending_list)} pending review(s) awaiting verification")
+                for rev in pending_list:
+                    r_id = rev["review_id"]
+                    c_id = rev["claim_id"]
+                    rec = rev.get("ai_recommendation", "needs_review")
+                    created = str(rev.get("created_at", ""))[:19].replace("T", " ")
+                    st.markdown(
+                        f"""
+                        <div class="kh-square-card">
+                            <div class="kh-square-hdr">{c_id} — Pending Verification</div>
+                            <div class="kh-square-body">
+                                <span class="kh-badge">{r_id}</span>
+                                <span class="kh-badge kh-badge-warn">AI: {rec}</span>
+                                <span class="kh-badge">{created}</span>
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    rc1, rc2, rc3 = st.columns([1, 1, 2])
+                    with rc1:
+                        dec = st.selectbox("Decision", ["approve", "decline", "override", "request_more_information"], key=f"dec_{r_id}")
+                    with rc2:
+                        rev_actor = st.text_input("Reviewer ID", value="REV-001", key=f"actor_{r_id}")
+                    with rc3:
+                        rsn = st.text_input("Reason", placeholder="Required for override...", key=f"rsn_{r_id}")
+                    if st.button(f"Submit Decision for {c_id}", key=f"btn_{r_id}"):
+                        with st.spinner("Recording decision..."):
+                            d_res, d_err = api_call(
+                                "POST",
+                                base_url,
+                                f"/reviews/{r_id}/decision",
+                                json_body={"decision": dec, "reviewer_id": rev_actor.strip(), "reason": rsn.strip()},
                             )
-                        st.rerun()
+                        if d_err:
+                            st.error(d_err)
+                        elif not d_res.get("ok", True):
+                            st.warning(d_res.get("detail") or d_res.get("error_code", "Could not record decision."))
+                        else:
+                            if "last_review_submission" in st.session_state and isinstance(st.session_state["last_review_submission"], dict):
+                                if st.session_state["last_review_submission"].get("review_id") == r_id:
+                                    st.session_state["last_review_submission"]["status"] = d_res.get("status", dec)
+                                    if d_res.get("messages"):
+                                        st.session_state["last_review_submission"]["messages"] = d_res["messages"]
+                            st.success(f"Decision '{dec}' recorded for {c_id} ({r_id}).")
+                            st.rerun()
 
 with tab_audit:
     st.subheader("Case Audit Trail")
@@ -485,7 +712,7 @@ with tab_audit:
                     transition = f"{old_s} → {new_s}" if old_s else new_s
                     ts = ev.get("timestamp", "")[:19].replace("T", " ")
                     reason_text = ev.get("reason") or "No reason provided"
-                    dec_cls = "kh-badge-success" if dec == "approve" else "kh-badge"
+                    dec_cls = "kh-badge-success" if dec == "approve" else ("kh-badge-danger" if dec == "decline" else "kh-badge")
                     st.markdown(
                         f"""
                         <div class="kh-card">

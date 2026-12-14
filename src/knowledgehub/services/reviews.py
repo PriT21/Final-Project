@@ -79,6 +79,17 @@ def get_review(review_id: str, db_file: Path | None = None) -> dict | None:
         return _review_to_dict(row)
 
 
+def list_pending_reviews(db_file: Path | None = None) -> list[dict]:
+    engine = get_engine(db_file)
+    with Session(engine) as session:
+        rows = session.scalars(
+            select(Review)
+            .where(Review.status == "awaiting_human_review")
+            .order_by(Review.created_at.desc())
+        ).all()
+        return [_review_to_dict(row) for row in rows]
+
+
 def record_review_decision(
     review_id: str,
     decision: str,
@@ -89,6 +100,7 @@ def record_review_decision(
     engine = get_engine(db_file)
     status_map = {
         "approve": "approved_for_next_step",
+        "decline": "declined_by_reviewer",
         "override": "overridden_by_reviewer",
         "request_more_information": "more_information_requested",
     }

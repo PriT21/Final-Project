@@ -4,6 +4,7 @@ from langchain_classic.retrievers import EnsembleRetriever
 from langchain_community.retrievers import BM25Retriever
 from langchain_core.documents import Document
 
+from knowledgehub.config.settings import get_settings
 from knowledgehub.ingestion import get_vector_store
 from knowledgehub.retrieval.filters import build_chroma_filter
 
@@ -61,3 +62,14 @@ def hybrid_search(question, source_types=None, k=8, **filters):
         weights=[0.4, 0.6],
     )
     return hybrid_retriever.invoke(question)[:k]
+
+
+def get_search_fn(method: str | None = None):
+    selected = (method or get_settings().retrieval_method).lower()
+    mapping = {
+        "dense": similarity_search,
+        "keyword": keyword_search,
+        "bm25": keyword_search,
+        "hybrid": hybrid_search,
+    }
+    return mapping.get(selected, similarity_search)

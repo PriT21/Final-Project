@@ -20,6 +20,7 @@ class Settings:
     gemini_embedding_model: str
     chunk_size: int
     chunk_overlap: int
+    retrieval_method: str
 
 
 def get_settings() -> Settings:
@@ -42,4 +43,5 @@ def get_settings() -> Settings:
         gemini_embedding_model=os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
         chunk_size=int(os.getenv("CHUNK_SIZE", "500")),
         chunk_overlap=int(os.getenv("CHUNK_OVERLAP", "80")),
+        retrieval_method=os.getenv("RETRIEVAL_METHOD", "dense"),
     )

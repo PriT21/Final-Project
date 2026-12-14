@@ -23,7 +23,7 @@ Rules:
 
 RAG_PROMPT = ChatPromptTemplate.from_messages([
     ("system", SYSTEM_PROMPT),
-    ("human", "Context:\n{context}\n\nQuestion: {question}"),
+    ("human", "Conversation History:\n{history}\n\nContext:\n{context}\n\nQuestion: {question}"),
 ])
 
 SEARCH_FNS = {
@@ -70,7 +70,7 @@ def answer_question(
     effective_date=None,
     enforce_role=False,
 ):
-    history_text = format_history(session_id, max_turns=3)
+    conversation_history = format_history(session_id, max_turns=3)
 
     filters = {}
     if role is not None:
@@ -84,13 +84,12 @@ def answer_question(
     if enforce_role:
         filters["enforce_role"] = True
 
-    docs = SEARCH_FNS[method](question, source_types=source_types, k=top_k, **filters)
-    chunks = []
-    for doc in docs:
-        chunks.append({**_citation_from(doc), "text": doc.page_content})
+    search_fn = SEARCH_FNS[method]
+    retrieved_docs = search_fn(question, source_types=source_types, k=top_k, **filters)
+    formatted_chunks = [{**_citation_from(doc), "text": doc.page_content} for doc in retrieved_docs]
     applied_filters = {**filters, **({"source_types": source_types} if source_types else {})}
 
-    if not docs:
+    if not retrieved_docs:
         return {
             "answer": "INSUFFICIENT_CONTEXT: No relevant passages were retrieved.",
             "citations": [],
@@ -100,27 +99,28 @@ def answer_question(
             "applied_filters": applied_filters,
         }
 
-    context = format_context(docs)
-    if history_text:
-        context = f"Conversation history:\n{history_text}\n\n{context}"
-
+    formatted_context = format_context(retrieved_docs)
     rag_chain = chain or build_rag_chain()
-    answer = rag_chain.invoke({"context": context, "question": question})
-    abstained = answer.strip().upper().startswith("INSUFFICIENT_CONTEXT")
-    citations = []
-    if not abstained:
-        for doc in docs:
-            if doc.metadata["document_id"] in answer:
-                citations.append(_citation_from(doc))
+    generated_answer = rag_chain.invoke({
+        "history": conversation_history or "None",
+        "context": formatted_context,
+        "question": question,
+    })
+    is_abstained = generated_answer.strip().upper().startswith("INSUFFICIENT_CONTEXT")
+    matched_citations = []
+    if not is_abstained:
+        for doc in retrieved_docs:
+            if doc.metadata["document_id"] in generated_answer:
+                matched_citations.append(_citation_from(doc))
 
     if session_id:
-        add_turn(session_id, question, answer)
+        add_turn(session_id, question, generated_answer)
 
     return {
-        "answer": answer,
-        "citations": citations,
-        "retrieved_chunks": chunks,
+        "answer": generated_answer,
+        "citations": matched_citations,
+        "retrieved_chunks": formatted_chunks,
         "retrieval_method": method,
-        "abstained": abstained,
+        "abstained": is_abstained,
         "applied_filters": applied_filters,
     }

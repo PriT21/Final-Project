@@ -6,3 +6,5 @@ __pycache__/
 storage/
 *.db
 .venv/
+data/
+__init__.py

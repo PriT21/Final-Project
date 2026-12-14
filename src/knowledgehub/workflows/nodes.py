@@ -9,7 +9,7 @@ from knowledgehub.agents.specialists import (
     evidence_specialist,
     policy_specialist,
 )
-from knowledgehub.retrieval import hybrid_search
+from knowledgehub.retrieval.search import get_search_fn
 from knowledgehub.tools import (
     calculate_repair_estimate,
     get_claim_details,
@@ -69,7 +69,7 @@ def retrieve_evidence(state: ClaimWorkflowState, search_fn=None) -> dict:
     start_time = time.time()
     claim = state["claim"]
     search_query = f"{claim['damage_type']} {claim.get('reported_description', '')}".strip()
-    retriever = search_fn or hybrid_search
+    retriever = search_fn or get_search_fn()
     top_k = 4 if state.get("mode") == "assess" else 5
     documents = retriever(search_query, k=top_k, role=state.get("role", "claims_officer"))
     evidence = [

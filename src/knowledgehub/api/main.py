@@ -10,6 +10,12 @@ from knowledgehub.memory import clear_session, get_recent_messages
 from knowledgehub.rag import answer_question
 from knowledgehub.retrieval import hybrid_search, keyword_search, similarity_search
 from knowledgehub.services import get_case_audit
+from knowledgehub.services.reviews import list_pending_reviews
+from knowledgehub.tools import (
+    calculate_repair_estimate,
+    get_claim_details,
+    get_policy_details,
+)
 from knowledgehub.workflows import decide_review, run_preliminary_assessment, submit_for_review
 
 app = FastAPI(title="KnowledgeHub API")
@@ -121,6 +127,31 @@ class ClaimAssistRequest(BaseModel):
     max_steps: int = 5
 
 
+class RepairEstimateRequest(BaseModel):
+    damage_type: str
+    vehicle_type: str
+    severity: str
+
+
+@app.get("/claims/{claim_id}")
+def fetch_claim(claim_id: str):
+    return get_claim_details.invoke({"claim_id": claim_id})
+
+
+@app.get("/policies/{policy_number}")
+def fetch_policy(policy_number: str):
+    return get_policy_details.invoke({"policy_number": policy_number})
+
+
+@app.post("/tools/repair-estimate")
+def estimate_repair(req: RepairEstimateRequest):
+    return calculate_repair_estimate.invoke({
+        "damage_type": req.damage_type,
+        "vehicle_type": req.vehicle_type,
+        "severity": req.severity,
+    })
+
+
 @app.post("/claims/assist")
 def assist_claim(req: ClaimAssistRequest):
     return run_claim_assistant(req.question, max_steps=req.max_steps)
@@ -132,7 +163,7 @@ def preliminary_assessment(claim_id: str, role: str = "claims_officer"):
 
 
 class ReviewDecisionRequest(BaseModel):
-    decision: Literal["approve", "override", "request_more_information"]
+    decision: Literal["approve", "decline", "override", "request_more_information"]
     reviewer_id: str
     reason: str = ""
 
@@ -140,6 +171,11 @@ class ReviewDecisionRequest(BaseModel):
 @app.post("/claims/{claim_id}/submit-for-review")
 def submit_claim_for_review(claim_id: str, role: str = "claims_officer"):
     return submit_for_review(claim_id=claim_id, role=role)
+
+
+@app.get("/reviews/pending")
+def pending_reviews():
+    return {"reviews": list_pending_reviews()}
 
 
 @app.post("/reviews/{review_id}/decision")

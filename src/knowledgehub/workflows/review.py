@@ -16,7 +16,7 @@ from knowledgehub.workflows.state import (
     serialize_messages,
 )
 
-VALID_DECISIONS = {"approve", "override", "request_more_information"}
+VALID_DECISIONS = {"approve", "decline", "override", "request_more_information"}
 build_review_graph = build_claim_graph
 
 
@@ -130,17 +130,29 @@ def decide_review(
         return {"ok": False, "error_code": "REVIEW_NOT_FOUND"}
 
     review_graph = build_claim_graph(checkpointer=SHARED_CHECKPOINTER, search_fn=search_fn)
-    resume_command = Command(resume={"decision": decision, "reviewer_id": reviewer_id, "reason": reason})
     graph_config = {"configurable": {"thread_id": existing_review["thread_id"]}}
+    saved_state = review_graph.get_state(graph_config).values
 
-    resumed_state = review_graph.invoke(resume_command, config=graph_config)
+    if saved_state and "claim_id" in saved_state:
+        resume_command = Command(resume={"decision": decision, "reviewer_id": reviewer_id, "reason": reason})
+        resumed_state = review_graph.invoke(resume_command, config=graph_config)
+        ai_rec = resumed_state["ai_recommendation"]
+        human_dec = resumed_state["human_decision"]
+        msgs = serialize_messages(resumed_state.get("messages", []))
+    else:
+        ai_rec = existing_review["ai_recommendation"]
+        human_dec = decision
+        msgs = []
+
     recorded_result = record_review_decision(review_id, decision, reviewer_id, reason, db_file=db_file)
+    if not recorded_result.get("ok"):
+        return recorded_result
 
     return {
         "ok": True,
         "review": recorded_result["review"],
-        "ai_recommendation": resumed_state["ai_recommendation"],
-        "human_decision": resumed_state["human_decision"],
+        "ai_recommendation": ai_rec,
+        "human_decision": human_dec,
         "status": recorded_result["review"]["status"],
-        "messages": serialize_messages(resumed_state.get("messages", [])),
+        "messages": msgs,
     }

@@ -5,6 +5,7 @@ ROLE_ACCESS = {
 
 
 def allowed_access_levels(role: str | None) -> list[str]:
+    """Return the ChromaDB access_level values allowed for a role (empty list = fail closed)."""
     if not role:
         return []
     return ROLE_ACCESS.get(role, [])
@@ -18,6 +19,10 @@ def build_chroma_filter(
     effective_date: str | None = None,
     enforce_role: bool = False,
 ) -> tuple[dict | None, bool]:
+    """Build a ChromaDB `where` filter dict and an `allowed` flag:
+    - Enforces fail-closed role access (`access_level` in `ROLE_ACCESS[role]`) when `role` is provided or `enforce_role=True`.
+    - Adds optional metadata filters (`source_type`, `department`, `version`, `effective_date`) combined with `$and`.
+    """
     conditions = []
 
     if enforce_role or role is not None:

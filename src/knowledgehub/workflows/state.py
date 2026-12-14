@@ -1,12 +1,10 @@
 import time
-from typing import Annotated, TypedDict
 
 from langchain_core.messages import AnyMessage
-from langgraph.graph.message import add_messages
+from langgraph.graph import MessagesState
 
 
-class ClaimWorkflowState(TypedDict):
-    messages: Annotated[list[AnyMessage], add_messages]
+class ClaimWorkflowState(MessagesState):
     mode: str
     claim_id: str
     role: str
